@@ -4,27 +4,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus } from "lucide-react";
 import api from "@/lib/api";
 import { toast } from "sonner";
-import { CATEGORY_MAP } from "@/components/TransactionDrawer";
+import { useCategories } from "@/lib/useCategories";
 
 const today = () => new Date().toISOString().slice(0, 10);
-const blank = () => ({ date: today(), description: "", merchant: "", amount: "", type: "expense", catsub: "Spending||Coffee", account: "checking" });
+const blank = () => ({ date: today(), description: "", merchant: "", amount: "", type: "expense", catsub: "", account: "checking" });
 
 export default function AddTransaction({ onAdded }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(blank());
+  const { categories } = useCategories();
+  const expenseCats = Object.entries(categories).filter(([c]) => c !== "Income");
 
   const submit = async () => {
-    if (!f.description || !f.amount) return toast.error("Add a description and amount");
-    const [category, subcategory] = f.catsub.split("||");
+    if (!f.description || !f.amount) return toast.error("Description and amount are required");
+    let category = "Income", subcategory = "Salary";
+    if (f.type === "expense") {
+      if (!f.catsub) return toast.error("Pick a category");
+      [category, subcategory] = f.catsub.split("||");
+    }
     await api.post("/transactions", {
-      date: f.date,
-      description: f.description,
-      merchant: f.merchant || f.description,
-      amount: Math.abs(Number(f.amount)),
-      type: f.type,
-      category: f.type === "income" ? "Income" : category,
-      subcategory: f.type === "income" ? "Salary" : subcategory,
-      account: f.account,
+      date: f.date, description: f.description, merchant: f.merchant || f.description,
+      amount: Math.abs(Number(f.amount)), type: f.type, category, subcategory, account: f.account,
     });
     toast.success("Transaction added");
     setF(blank());
@@ -46,13 +46,13 @@ export default function AddTransaction({ onAdded }) {
         </DialogHeader>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <L label="Date"><input data-testid="txn-date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={inp} /></L>
-            <L label="Amount"><input data-testid="txn-amount" type="number" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} className={`${inp} font-mono`} placeholder="0.00" /></L>
+            <L label="Date" req><input data-testid="txn-date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={inp} /></L>
+            <L label="Amount" req><input data-testid="txn-amount" type="number" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} className={`${inp} font-mono`} placeholder="0.00" /></L>
           </div>
-          <L label="Description"><input data-testid="txn-desc" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className={inp} placeholder="e.g. Williams Cafe" /></L>
+          <L label="Description" req><input data-testid="txn-desc" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className={inp} placeholder="e.g. Williams Cafe" /></L>
           <L label="Merchant (optional)"><input data-testid="txn-merchant" value={f.merchant} onChange={(e) => setF({ ...f, merchant: e.target.value })} className={inp} placeholder="e.g. Williams Cafe" /></L>
           <div className="grid grid-cols-2 gap-3">
-            <L label="Type">
+            <L label="Type" req>
               <Select value={f.type} onValueChange={(v) => setF({ ...f, type: v })}>
                 <SelectTrigger data-testid="txn-type" className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -61,7 +61,7 @@ export default function AddTransaction({ onAdded }) {
                 </SelectContent>
               </Select>
             </L>
-            <L label="Account">
+            <L label="Account" req>
               <Select value={f.account} onValueChange={(v) => setF({ ...f, account: v })}>
                 <SelectTrigger data-testid="txn-account" className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -73,11 +73,11 @@ export default function AddTransaction({ onAdded }) {
             </L>
           </div>
           {f.type === "expense" && (
-            <L label="Category">
+            <L label="Category" req>
               <Select value={f.catsub} onValueChange={(v) => setF({ ...f, catsub: v })}>
-                <SelectTrigger data-testid="txn-category" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectTrigger data-testid="txn-category" className="h-9"><SelectValue placeholder="Select category" /></SelectTrigger>
                 <SelectContent>
-                  {Object.entries(CATEGORY_MAP).filter(([c]) => c !== "Income").map(([cat, subs]) =>
+                  {expenseCats.map(([cat, subs]) =>
                     subs.map((sub) => (<SelectItem key={`${cat}-${sub}`} value={`${cat}||${sub}`}>{cat} · {sub}</SelectItem>))
                   )}
                 </SelectContent>
@@ -97,9 +97,11 @@ export default function AddTransaction({ onAdded }) {
 }
 
 const inp = "w-full px-3 py-2 border border-stone-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#84A98C]";
-const L = ({ label, children }) => (
+const L = ({ label, children, req }) => (
   <div>
-    <label className="text-[11px] uppercase tracking-wider text-stone-400 font-medium">{label}</label>
+    <label className="text-[11px] uppercase tracking-wider text-stone-400 font-medium">
+      {label}{req && <span className="text-[#E07A5F] ml-0.5">*</span>}
+    </label>
     <div className="mt-1">{children}</div>
   </div>
 );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Wallet, TrendingUp, PiggyBank, Receipt, Target, LayoutDashboard } from "lucide-react";
+import { Wallet, TrendingUp, PiggyBank, Receipt, Target, LayoutDashboard, Inbox } from "lucide-react";
 import api, { fmt } from "@/lib/api";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import SummaryCards from "@/components/SummaryCards";
@@ -11,6 +11,8 @@ import Investments from "@/components/Investments";
 import Projections from "@/components/Projections";
 import Retirement from "@/components/Retirement";
 import AddTransaction from "@/components/AddTransaction";
+import Settings from "@/components/Settings";
+import Backlog from "@/components/Backlog";
 
 const PERIODS = [
   { v: "daily", label: "Day" },
@@ -44,9 +46,12 @@ export default function Dashboard() {
             </div>
           </div>
           {dash && (
-            <div className="text-right" data-testid="nav-networth">
-              <div className="text-[10px] uppercase tracking-[0.12em] text-stone-400">Net Worth</div>
-              <div className="font-mono text-xl font-semibold text-stone-900 leading-none mt-0.5">{fmt(dash.net_worth)}</div>
+            <div className="flex items-center gap-4">
+              <div className="text-right" data-testid="nav-networth">
+                <div className="text-[10px] uppercase tracking-[0.12em] text-stone-400">Net Worth</div>
+                <div className="font-mono text-xl font-semibold text-stone-900 leading-none mt-0.5">{fmt(dash.net_worth)}</div>
+              </div>
+              <Settings onChange={refresh} />
             </div>
           )}
         </div>
@@ -79,6 +84,14 @@ export default function Dashboard() {
           <TabsList className="bg-white border border-stone-200 p-1 rounded-xl flex flex-wrap h-auto gap-1" data-testid="main-tabs">
             <TabTrigger v="overview" icon={LayoutDashboard} label="Overview" />
             <TabTrigger v="spending" icon={Receipt} label="Spending" />
+            <TabsTrigger value="backlog" data-testid="tab-backlog"
+              className="data-[state=active]:bg-stone-900 data-[state=active]:text-white rounded-lg px-3.5 py-2 text-sm font-medium text-stone-600 flex items-center gap-2 transition-all">
+              <Inbox className="w-4 h-4" strokeWidth={1.7} />
+              Backlog
+              {dash?.uncategorized_count > 0 && (
+                <span data-testid="backlog-badge" className="ml-0.5 text-[10px] font-mono bg-[#F4A261] text-white rounded-full px-1.5 py-0.5 leading-none">{dash.uncategorized_count}</span>
+              )}
+            </TabsTrigger>
             <TabTrigger v="debt" icon={Wallet} label="Debt" />
             <TabTrigger v="investments" icon={TrendingUp} label="Investments" />
             <TabTrigger v="projections" icon={PiggyBank} label="Projections" />
@@ -87,7 +100,7 @@ export default function Dashboard() {
 
           <TabsContent value="overview" className="mt-6 space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2"><BudgetSlider onChange={refresh} /></div>
+              <div className="lg:col-span-2"><BudgetSlider period={period} onChange={refresh} /></div>
               <div><UploadStatement onUploaded={refresh} /></div>
             </div>
             <SpendingBreakdown key={`o-${refreshKey}-${period}`} period={period} onChange={refresh} compact />
@@ -96,6 +109,7 @@ export default function Dashboard() {
           <TabsContent value="spending" className="mt-6">
             <SpendingBreakdown key={`s-${refreshKey}-${period}`} period={period} onChange={refresh} />
           </TabsContent>
+          <TabsContent value="backlog" className="mt-6"><Backlog key={`b-${refreshKey}`} onChange={refresh} /></TabsContent>
           <TabsContent value="debt" className="mt-6"><DebtTracker onChange={refresh} /></TabsContent>
           <TabsContent value="investments" className="mt-6"><Investments onChange={refresh} /></TabsContent>
           <TabsContent value="projections" className="mt-6"><Projections refreshKey={refreshKey} /></TabsContent>

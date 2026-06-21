@@ -4,18 +4,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sparkles, Trash2 } from "lucide-react";
 import api, { fmtFull } from "@/lib/api";
 import { toast } from "sonner";
-
-export const CATEGORY_MAP = {
-  Income: ["Salary", "Other Income"],
-  Spending: ["Coffee", "Gas", "Groceries", "Dining", "Shopping", "Entertainment", "Subscriptions", "Other"],
-  Expenses: ["Rent", "Utilities", "Insurance", "Phone", "Transport"],
-  Savings: ["Transfer to Savings"],
-  Investment: ["Transfer to Investment"],
-  Debt: ["Loan Payment", "Credit Card Payment"],
-};
+import { useCategories } from "@/lib/useCategories";
 
 export default function TransactionDrawer({ drill, onClose, onChanged }) {
   const [txns, setTxns] = useState([]);
+  const { categories } = useCategories();
   const open = !!drill;
 
   const load = () => {
@@ -75,7 +68,7 @@ export default function TransactionDrawer({ drill, onClose, onChanged }) {
                         <SelectValue placeholder="Recategorize…" />
                       </SelectTrigger>
                       <SelectContent>
-                        {Object.entries(CATEGORY_MAP).map(([cat, subs]) =>
+                        {Object.entries(categories).map(([cat, subs]) =>
                           subs.map((sub) => (
                             <SelectItem key={`${cat}-${sub}`} value={`${cat}||${sub}`} className="text-xs">
                               {cat} · {sub}

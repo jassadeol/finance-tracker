@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException
+from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Body
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -66,12 +66,40 @@ class RecategorizeInput(BaseModel):
     apply_to_merchant: bool = True
 
 
-class BudgetAllocation(BaseModel):
+class BudgetCategory(BaseModel):
+    name: str
+    color: str = "#84A98C"
+    target_pct: float = 0.0
+
+
+class BudgetConfig(BaseModel):
     monthly_income: float = 5200.0
-    savings_pct: float = 35.0
-    investment_pct: float = 10.0
-    expenses_pct: float = 20.0
-    spending_pct: float = 35.0
+    categories: List[BudgetCategory] = []
+
+
+DEFAULT_BUDGET_CATEGORIES = [
+    {"name": "Savings", "color": "#84A98C", "target_pct": 35.0},
+    {"name": "Investment", "color": "#3D5A80", "target_pct": 10.0},
+    {"name": "Expenses", "color": "#E07A5F", "target_pct": 20.0},
+    {"name": "Spending", "color": "#F4A261", "target_pct": 35.0},
+]
+
+
+class Recurring(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    amount: float
+    type: str = "expense"  # income | expense
+    category: str = "Expenses"
+    subcategory: str = "Rent"
+    frequency: str = "monthly"  # monthly | one-time
+    created_at: str = Field(default_factory=now_iso)
+
+
+class SavedView(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    categories: List[str] = []
 
 
 class Debt(BaseModel):
@@ -109,6 +137,14 @@ async def get_settings_doc():
         s["_id"] = "main"
         await db.settings.insert_one(s)
         return s
+    return doc
+
+
+async def get_config_doc():
+    doc = await db.config.find_one({"_id": "main"})
+    if not doc:
+        doc = {"_id": "main", "transaction_categories": DEFAULT_CATEGORIES}
+        await db.config.insert_one(doc)
     return doc
 
 
@@ -185,7 +221,7 @@ def categorize(text: str):
         for kw in kws:
             if kw in t:
                 return cat, sub
-    return "Spending", "Other"
+    return "Uncategorized", "Needs Review"
 
 
 def clean_merchant(desc: str):
@@ -433,17 +469,44 @@ async def summary(period: Optional[str] = None):
 @api_router.get("/budget")
 async def get_budget():
     doc = await db.budget.find_one({"_id": "main"}, {"_id": 0})
-    if not doc:
-        b = BudgetAllocation().model_dump()
-        await db.budget.insert_one({"_id": "main", **b})
+    if not doc or "categories" not in doc:
+        income = (doc or {}).get("monthly_income", 5200.0)
+        b = {"monthly_income": income, "categories": [dict(c) for c in DEFAULT_BUDGET_CATEGORIES]}
+        await db.budget.replace_one({"_id": "main"}, {"_id": "main", **b}, upsert=True)
         return b
     return doc
 
 
 @api_router.put("/budget")
-async def update_budget(b: BudgetAllocation):
-    await db.budget.update_one({"_id": "main"}, {"$set": b.model_dump()}, upsert=True)
+async def update_budget(b: BudgetConfig):
+    await db.budget.replace_one({"_id": "main"}, {"_id": "main", **b.model_dump()}, upsert=True)
     return b.model_dump()
+
+
+@api_router.get("/budget/actual")
+async def budget_actual(period: Optional[str] = None):
+    budget = await get_budget()
+    cat_names = [c["name"] for c in budget["categories"]]
+    colors = {c["name"]: c["color"] for c in budget["categories"]}
+    txns = await db.transactions.find({}, {"_id": 0}).to_list(5000)
+    txns = filter_by_period(txns, period)
+    totals = {n: 0.0 for n in cat_names}
+    other = 0.0
+    for t in txns:
+        if t["type"] == "income":
+            continue
+        c = t["category"]
+        if c in totals:
+            totals[c] += t["amount"]
+        else:
+            other += t["amount"]
+    total = sum(totals.values()) + other
+    result = [{"name": n, "amount": round(totals[n], 2),
+               "pct": round(totals[n] / total * 100, 1) if total else 0, "color": colors[n]} for n in cat_names]
+    if other > 0:
+        result.append({"name": "Other", "amount": round(other, 2),
+                       "pct": round(other / total * 100, 1) if total else 0, "color": "#A8A29E"})
+    return {"categories": result, "total": round(total, 2)}
 
 
 @api_router.get("/debts")
@@ -515,13 +578,21 @@ async def update_settings(s: Settings):
 @api_router.get("/projections")
 async def projections():
     settings = await get_settings_doc()
-    budget = await db.budget.find_one({"_id": "main"}, {"_id": 0}) or BudgetAllocation().model_dump()
+    budget = await get_budget()
     investments = await db.investments.find({}, {"_id": 0}).to_list(1000)
     debts = await db.debts.find({}, {"_id": 0}).to_list(1000)
 
     income = budget.get("monthly_income", 5200)
-    monthly_savings = income * budget.get("savings_pct", 35) / 100
-    monthly_invest = income * budget.get("investment_pct", 10) / 100
+
+    def bpct(name, default):
+        for c in budget.get("categories", []):
+            if c["name"].lower() == name:
+                return c["target_pct"]
+        return default
+
+    monthly_savings = income * bpct("savings", 35) / 100
+    monthly_invest = income * bpct("investment", 10) / 100
+    expenses_pct = bpct("expenses", 20)
 
     cur_savings = settings.get("current_savings", 0)
     cur_invest = sum(i.get("value", 0) for i in investments)
@@ -548,7 +619,7 @@ async def projections():
             debt = debt * (1 + md) - monthly_debt_pay
             if debt < 0:
                 debt = 0
-        expenses = income * budget.get("expenses_pct", 20) / 100 * 12 * y
+        expenses = income * expenses_pct / 100 * 12 * y
         series.append({
             "year": y,
             "savings": round(sav, 2),
@@ -574,6 +645,7 @@ async def dashboard(period: Optional[str] = None):
     total_debt = sum(d.get("balance", 0) for d in debts)
     cur_savings = settings.get("current_savings", 0)
     net_worth = cur_savings + total_invest - total_debt
+    uncategorized_count = await db.transactions.count_documents({"category": "Uncategorized"})
     return {
         "net_worth": round(net_worth, 2),
         "current_savings": round(cur_savings, 2),
@@ -583,9 +655,90 @@ async def dashboard(period: Optional[str] = None):
         "monthly_income": round(income, 2),
         "monthly_spending": round(spending, 2),
         "cash_flow": round(income - spending, 2),
+        "uncategorized_count": uncategorized_count,
         "retirement_goal": settings.get("retirement_goal", 1000000),
         "retirement_progress": round((net_worth / settings.get("retirement_goal", 1000000)) * 100, 1) if settings.get("retirement_goal") else 0,
     }
+
+
+# ---------------- Categories (transaction dropdown config) ----------------
+@api_router.get("/categories")
+async def get_categories():
+    doc = await get_config_doc()
+    return doc.get("transaction_categories", DEFAULT_CATEGORIES)
+
+
+@api_router.put("/categories")
+async def put_categories(body: dict = Body(...)):
+    await db.config.update_one({"_id": "main"}, {"$set": {"transaction_categories": body}}, upsert=True)
+    return body
+
+
+# ---------------- Backlog (uncategorized review) ----------------
+@api_router.get("/backlog")
+async def backlog():
+    txns = await db.transactions.find({"category": "Uncategorized"}, {"_id": 0}).sort("date", -1).to_list(5000)
+    return {"count": len(txns), "transactions": txns}
+
+
+# ---------------- Recurring & one-time income/bills ----------------
+@api_router.get("/recurring")
+async def get_recurring():
+    return await db.recurring.find({}, {"_id": 0}).to_list(1000)
+
+
+@api_router.post("/recurring")
+async def add_recurring(r: Recurring):
+    doc = r.model_dump()
+    await db.recurring.insert_one(dict(doc))
+    # immediately post a transaction for the current period
+    await _post_recurring_txn(doc)
+    return doc
+
+
+@api_router.post("/recurring/{rid}/post")
+async def post_recurring(rid: str):
+    r = await db.recurring.find_one({"id": rid}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Not found")
+    t = await _post_recurring_txn(r)
+    return t
+
+
+@api_router.delete("/recurring/{rid}")
+async def del_recurring(rid: str):
+    await db.recurring.delete_one({"id": rid})
+    return {"status": "ok"}
+
+
+async def _post_recurring_txn(r: dict):
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    t = Transaction(
+        date=today, description=r["name"], merchant=r["name"], amount=abs(r["amount"]),
+        type=r.get("type", "expense"), category=r.get("category", "Expenses"),
+        subcategory=r.get("subcategory", "Rent"), account="manual", source="recurring",
+    ).model_dump()
+    await db.transactions.insert_one(dict(t))
+    return t
+
+
+# ---------------- Saved views ----------------
+@api_router.get("/views")
+async def get_views():
+    return await db.views.find({}, {"_id": 0}).to_list(100)
+
+
+@api_router.post("/views")
+async def add_view(v: SavedView):
+    doc = v.model_dump()
+    await db.views.insert_one(dict(doc))
+    return doc
+
+
+@api_router.delete("/views/{vid}")
+async def del_view(vid: str):
+    await db.views.delete_one({"id": vid})
+    return {"status": "ok"}
 
 
 app.include_router(api_router)

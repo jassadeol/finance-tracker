@@ -10,6 +10,7 @@ export const CAT_COLORS = {
   Spending: "#F4A261",
   Income: "#6B9080",
   Debt: "#E07A5F",
+  Uncategorized: "#A8A29E",
 };
 
 export const fmt = (n) =>

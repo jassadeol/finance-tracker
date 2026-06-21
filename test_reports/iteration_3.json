@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 3: regression for batch (A)-(F) — dynamic budget, backlog, settings 3-tabs, bills auto-post, saved views, dynamic categories. Backend pytest: 23/23 PASS including the seven new tests covering (1) /budget new shape (monthly_income + categories[]), (2) PUT /budget with dynamic categories persists, (3) /budget/actual returns per-category amounts/pcts (with Other), (4) /categories GET+PUT round-trip with add/remove, (5) /backlog list + dashboard.uncategorized_count + assign-from-backlog removes from backlog, (6) CSV upload of an unknown vendor lands in Uncategorized & shows in /backlog, (7) POST /recurring auto-posts a txn (txn count +1), POST /recurring/{id}/post posts again (+1), DELETE removes definition, (8) /views CRUD. Existing tests (free local parser 7-txn CSV, period filters, recategorize retroactive, debts/investments/projections/settings CRUDs) still pass. Frontend: app loads with no console errors; all 7 tabs render (Overview/Spending/Backlog/Debt/Investments/Projections/Retirement); Backlog badge shows count '1'; Budget Allocation panel renders draggable target slider with slider-handle-0/1/2, manual % inputs (pct-savings) and $ inputs (amt-savings), actual-bar with vs-target deltas, save-budget-btn; Settings gear opens settings-dialog with 3 tabs (Budget Categories, Transaction Categories, Income & Bills) — Income & Bills add posts a bill (toast 'TEST_FrontBill added & posted to this month' observed); Backlog tab lists 1 uncategorized row with backlog-assign-<id> select; Spending tab shows 3 filter-cat-* checkboxes and save-view-btn; Add Transaction dialog shows 6 red asterisks on required fields and txn-category dynamic select. Period toggle (Day/Week/Month/Year/All) functional.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py /budget GET auto-seeds default categories — good — but if a previously-saved doc lacks 'categories' the helper silently overwrites it (replace_one). Low risk since legacy savings_pct keys are dropped intentionally for this batch.",
+    "POST /recurring auto-posts a txn but does not record the posting timestamp on the recurring doc; a future scheduled poster cannot tell if 'this month' was already posted. Consider adding last_posted to Recurring.",
+    "PUT /budget does not validate that target_pct values sum to 100; the frontend enforces it with a toast but a direct API client could persist any total.",
+    "recategorize() still loops all transactions and per-row updates merchant rules — should use update_many with $regex (carried over from prior iterations).",
+    "dashboard.uncategorized_count is a separate count_documents call — fine, but unbounded if backlog grows; consider an index on 'category'.",
+    "Settings 'Income & Bills' add does not return the inserted txn id in the toast/UI — minor UX (no way to undo from toast).",
+    "/api/views has no PUT to rename a view; only POST/DELETE — small UX limitation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/tmp/sample_statement.csv (regenerated; was missing in this env)"
+  ],
+  "success_rate": {"backend": "100% (23/23)", "frontend": "100% of critical flows"},
+  "test_credentials": "No auth. No LLM key needed (free local parser).",
+  "seed_data_creation": "Frontend test created TEST_FrontBill recurring and an auto-posted txn — both cleaned up at end. Backend tests create TEST_ prefixed debt/investment/recurring/view/txn and delete within the test.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend tests at /app/backend/tests/backend_test.py now have 23 tests covering the new endpoints (/budget new shape, /budget/actual, /categories, /backlog, /recurring(+/post), /views, dashboard.uncategorized_count, CSV unknown-vendor->Uncategorized). Note: /tmp/sample_statement.csv must exist before running (7 txns, June 2026); the test file regenerates expectations. Frontend test-ids confirmed: settings-btn, settings-dialog, bcat-add/bcat-del-#/bcat-save, tcat-input/tcat-add/tcat-save, tsub-input-<cat>/tsub-add-<cat>/tsub-del-..., bill-name/bill-amount/bill-type/bill-freq/bill-category/bill-add/bill-del-<id>, slider-handle-0/1/2, pct-savings, amt-savings, save-budget-btn, actual-bar, tab-backlog, backlog-row-<id>, backlog-assign-<id>, filter-cat-<Name>, save-view-btn, apply-view-<id>, del-view-<id>, txn-category. Use page.get_by_role('tab', name='...') for the 3 settings tabs (Radix Tabs). Select-inside-Dialog still needs wait_for_timeout(300-400ms). The auto-posted recurring txn uses today's date so 'Month' period view will show it.",
+  "rca of the issue": "No bugs to RCA — all 23 backend tests pass and all required frontend testids are wired and functional."
+}

@@ -41,18 +41,161 @@ def test_dashboard_period_param(s):
     assert r_annual["total_debt"] == r_daily["total_debt"]
 
 
-# ---------- Budget ----------
-def test_budget_get_and_update(s):
+# ---------- Budget (NEW dynamic categories shape) ----------
+def test_budget_get_returns_categories(s):
     r = s.get(f"{API}/budget", timeout=15)
     assert r.status_code == 200
-    payload = {"monthly_income": 6000, "savings_pct": 30, "investment_pct": 15,
-               "expenses_pct": 25, "spending_pct": 30}
+    d = r.json()
+    assert "monthly_income" in d
+    assert "categories" in d and isinstance(d["categories"], list)
+    assert len(d["categories"]) >= 1
+    for c in d["categories"]:
+        assert {"name", "color", "target_pct"} <= set(c.keys())
+
+
+def test_budget_put_dynamic_categories(s):
+    payload = {
+        "monthly_income": 6000.0,
+        "categories": [
+            {"name": "Savings", "color": "#84A98C", "target_pct": 30.0},
+            {"name": "Investment", "color": "#3D5A80", "target_pct": 15.0},
+            {"name": "Expenses", "color": "#E07A5F", "target_pct": 25.0},
+            {"name": "Spending", "color": "#F4A261", "target_pct": 30.0},
+        ],
+    }
     r2 = s.put(f"{API}/budget", json=payload, timeout=15)
     assert r2.status_code == 200
-    r3 = s.get(f"{API}/budget", timeout=15)
-    d = r3.json()
-    assert d["monthly_income"] == 6000
-    assert d["savings_pct"] == 30
+    r3 = s.get(f"{API}/budget", timeout=15).json()
+    assert r3["monthly_income"] == 6000
+    names = [c["name"] for c in r3["categories"]]
+    assert "Savings" in names and "Investment" in names
+    sav = [c for c in r3["categories"] if c["name"] == "Savings"][0]
+    assert sav["target_pct"] == 30.0
+
+
+def test_budget_actual(s):
+    r = s.get(f"{API}/budget/actual?period=all", timeout=15)
+    assert r.status_code == 200
+    d = r.json()
+    assert "categories" in d and "total" in d
+    for c in d["categories"]:
+        assert {"name", "amount", "pct", "color"} <= set(c.keys())
+
+
+# ---------- Categories (transaction map) ----------
+def test_categories_get_and_put(s):
+    r = s.get(f"{API}/categories", timeout=15)
+    assert r.status_code == 200
+    base = r.json()
+    assert isinstance(base, dict)
+    # add a new category + subcategory
+    new_map = dict(base)
+    new_map["TEST_NewCat"] = ["TEST_Sub1", "TEST_Sub2"]
+    r2 = s.put(f"{API}/categories", json=new_map, timeout=15)
+    assert r2.status_code == 200
+    r3 = s.get(f"{API}/categories", timeout=15).json()
+    assert "TEST_NewCat" in r3
+    assert "TEST_Sub1" in r3["TEST_NewCat"]
+    # cleanup: restore base
+    s.put(f"{API}/categories", json=base, timeout=15)
+
+
+# ---------- Backlog + dashboard.uncategorized_count ----------
+def test_backlog_and_dashboard_count(s):
+    # create an uncategorized txn
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    payload = {
+        "date": today, "description": "TEST_UnknownMerchantXYZ purchase",
+        "merchant": "TEST_UnknownMerchantXYZ", "amount": 11.11,
+        "type": "expense", "category": "Uncategorized", "subcategory": "Needs Review",
+        "account": "checking",
+    }
+    created = s.post(f"{API}/transactions", json=payload, timeout=15).json()
+    tid = created["id"]
+    try:
+        bl = s.get(f"{API}/backlog", timeout=15).json()
+        assert bl["count"] >= 1
+        assert any(t["id"] == tid for t in bl["transactions"])
+        d = s.get(f"{API}/dashboard", timeout=15).json()
+        assert d.get("uncategorized_count", 0) >= 1
+
+        # assign category from backlog -> should disappear and create merchant rule
+        patch = {"category": "Spending", "subcategory": "Dining", "apply_to_merchant": True}
+        r = s.patch(f"{API}/transactions/{tid}", json=patch, timeout=15)
+        assert r.status_code == 200
+        bl2 = s.get(f"{API}/backlog", timeout=15).json()
+        assert not any(t["id"] == tid for t in bl2["transactions"])
+    finally:
+        s.delete(f"{API}/transactions/{tid}", timeout=15)
+        # remove the merchant rule
+        # (best-effort; rule cleanup not exposed via API but keyword is TEST_)
+
+
+# ---------- Backlog: CSV upload with unknown merchant lands in Uncategorized ----------
+def test_csv_unknown_merchant_lands_in_backlog(s, tmp_path):
+    csv = "Date,Description,Amount\n2026-06-15,ZZZ_TOTALLY_UNKNOWN_VENDOR,-9.99\n"
+    p = tmp_path / "unknown.csv"
+    p.write_text(csv)
+    with open(p, "rb") as f:
+        r = s.post(f"{API}/upload-statement",
+                   files={"file": ("unknown.csv", f, "text/csv")},
+                   params={"account": "credit"}, timeout=30)
+    assert r.status_code == 200
+    js = r.json()
+    # the unknown vendor should be Uncategorized
+    found = [t for t in js["transactions"] if "ZZZ_TOTALLY_UNKNOWN" in t["description"]]
+    assert found, "unknown txn missing"
+    assert found[0]["category"] == "Uncategorized"
+    # visible via backlog
+    bl = s.get(f"{API}/backlog", timeout=15).json()
+    assert any("ZZZ_TOTALLY_UNKNOWN" in t["description"] for t in bl["transactions"])
+    # cleanup
+    s.delete(f"{API}/transactions/{found[0]['id']}", timeout=15)
+
+
+# ---------- Recurring (auto-post + post again + delete) ----------
+def test_recurring_creates_txn_and_post_again(s):
+    payload = {"name": "TEST_RentBill", "amount": 1500.0, "type": "expense",
+               "category": "Expenses", "subcategory": "Rent", "frequency": "monthly"}
+    before = len(s.get(f"{API}/transactions?period=all", timeout=15).json())
+    r = s.post(f"{API}/recurring", json=payload, timeout=15)
+    assert r.status_code == 200
+    rec = r.json()
+    rid = rec["id"]
+    after = len(s.get(f"{API}/transactions?period=all", timeout=15).json())
+    assert after == before + 1, "creating recurring did not auto-post a txn"
+
+    # post again
+    r2 = s.post(f"{API}/recurring/{rid}/post", timeout=15)
+    assert r2.status_code == 200
+    after2 = len(s.get(f"{API}/transactions?period=all", timeout=15).json())
+    assert after2 == after + 1
+
+    # delete definition
+    rd = s.delete(f"{API}/recurring/{rid}", timeout=15)
+    assert rd.status_code == 200
+    listed = s.get(f"{API}/recurring", timeout=15).json()
+    assert not any(x["id"] == rid for x in listed)
+
+    # cleanup posted txns
+    txns = s.get(f"{API}/transactions?period=all", timeout=15).json()
+    for t in txns:
+        if t.get("description") == "TEST_RentBill":
+            s.delete(f"{API}/transactions/{t['id']}", timeout=15)
+
+
+# ---------- Saved Views CRUD ----------
+def test_views_crud(s):
+    payload = {"name": "TEST_View", "categories": ["Spending", "Expenses"]}
+    r = s.post(f"{API}/views", json=payload, timeout=15)
+    assert r.status_code == 200
+    vid = r.json()["id"]
+    listed = s.get(f"{API}/views", timeout=15).json()
+    assert any(v["id"] == vid for v in listed)
+    rd = s.delete(f"{API}/views/{vid}", timeout=15)
+    assert rd.status_code == 200
+    listed2 = s.get(f"{API}/views", timeout=15).json()
+    assert not any(v["id"] == vid for v in listed2)
 
 
 # ---------- Upload statement (FREE LOCAL PARSER, no LLM) ----------
