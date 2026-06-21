@@ -12,20 +12,16 @@ Single-user personal finance dashboard. Monitor biweekly income (~$2600), upload
 Working professional, biweekly pay, scattered small investments, student-loan debt, wants a calm consolidated view + long-term outlook.
 
 ## Implemented (2026-06-21)
-- Statement upload → AI extraction + auto-categorization (PDF/CSV) — VERIFIED working with Gemini.
+- **FREE local statement parsing (no AI, no account/subscription/credits):** CSV via pandas, PDF via pdfplumber, rule-based keyword categorizer + auto sign-detection. Replaced the paid Gemini LLM. VERIFIED 7/7 sample CSV categorized correctly.
 - Color-coded 4-segment draggable budget allocation slider + monthly income, persisted.
 - Spending breakdown (pie + subcategory rows) with drill-down drawer (transaction table).
 - Re-categorization with merchant-rule learning + retroactive apply.
-- Debt tracker (CRUD, paid-off progress bar).
-- Investments (CRUD across platforms, inline edit, uninvested-cash alert).
-- Projections (area chart + horizon cards for 1/5/10/20/30 yrs, line toggles).
-- Retirement $1M progress + assumptions settings.
-- Net worth + summary KPI cards.
-- All endpoints tested: 100% backend (10/10), all critical frontend flows pass.
+- **Period toggles (daily/weekly/monthly/annual/all)** filtering summary cards & spending breakdown.
+- **Manual Add-Transaction dialog.**
+- Debt tracker, multi-platform investments w/ uninvested-cash alert, projections (1/5/10/20/30y), retirement $1M progress.
+- Tests: 16/16 backend pass, all critical frontend flows pass (iteration_1 & iteration_2).
 
 ## Backlog / Next
-- P1: Period filters (daily/weekly/monthly/annual toggles) on spending & cash-flow — backend currently aggregates all loaded data.
-- P1: Manual transaction add UI (endpoint exists).
-- P2: Recategorize via single update_many (perf at scale).
-- P2: Investment contribution-vs-uninvested prediction insights.
-- P2: Statement history list & de-dup on re-upload.
+- P2: recategorize/period filter via Mongo update_many/indexed date query (perf at scale).
+- P2: statement-history list + de-dup on re-upload; surface "rules_applied" count.
+- P2: investment contribution-vs-uninvested prediction insights.

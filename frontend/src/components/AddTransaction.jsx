@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus } from "lucide-react";
 import api from "@/lib/api";
@@ -41,7 +41,9 @@ export default function AddTransaction({ onAdded }) {
         </button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md" data-testid="add-txn-dialog">
-        <DialogHeader><DialogTitle className="font-head">Add a Transaction</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="font-head">Add a Transaction</DialogTitle>
+          <DialogDescription>Manually record income or an expense.</DialogDescription>
+        </DialogHeader>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <L label="Date"><input data-testid="txn-date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={inp} /></L>
