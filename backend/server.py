@@ -12,7 +12,11 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime, timezone
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContentWithMimeType
+import re
+import pdfplumber
+import pandas as pd
+from io import StringIO
+from datetime import timedelta
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -20,7 +24,6 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
-EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY')
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -121,45 +124,190 @@ async def apply_merchant_rules(txns: List[dict]):
     return txns
 
 
-# ---------------- LLM statement parsing ----------------
-async def parse_statement(file_path: str, mime_type: str, account_hint: str):
-    chat = LlmChat(
-        api_key=EMERGENT_LLM_KEY,
-        session_id=f"parse-{uuid.uuid4()}",
-        system_message=(
-            "You are a financial statement parser. Extract every transaction from the provided "
-            "bank or credit card statement. Return ONLY valid JSON, no markdown."
-        ),
-    ).with_model("gemini", "gemini-2.5-flash")
+def period_start(period):
+    if not period or period == "all":
+        return None
+    now = datetime.now(timezone.utc)
+    if period == "daily":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "weekly":
+        return now - timedelta(days=7)
+    if period == "monthly":
+        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if period == "annual":
+        return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    return None
 
-    file_content = FileContentWithMimeType(file_path=file_path, mime_type=mime_type)
 
-    cats = json.dumps(DEFAULT_CATEGORIES)
-    prompt = (
-        f"This is a {account_hint} statement. Extract all transactions.\n"
-        f"For each transaction return: date (YYYY-MM-DD), description, merchant (clean name), "
-        f"amount (positive number), type ('income' for money received/deposits, 'expense' for money spent), "
-        f"category, subcategory.\n"
-        f"Choose category & subcategory from this map: {cats}\n"
-        f"Map coffee shops/cafes to Spending/Coffee, fuel to Spending/Gas, supermarkets to Spending/Groceries, "
-        f"restaurants to Spending/Dining. Loan/student loan payments to Debt/Loan Payment. "
-        f"Transfers to savings to Savings/Transfer to Savings. Paychecks to Income/Salary.\n"
-        f'Return JSON: {{"transactions": [{{"date":"","description":"","merchant":"","amount":0,"type":"","category":"","subcategory":""}}]}}'
-    )
+def filter_by_period(txns, period):
+    start = period_start(period)
+    if start is None:
+        return txns
+    sd = start.date()
+    out = []
+    for t in txns:
+        dt = pd.to_datetime(t.get("date"), errors="coerce")
+        if pd.isna(dt) or dt.date() >= sd:
+            out.append(t)
+    return out
 
-    resp = await chat.send_message(UserMessage(text=prompt, file_contents=[file_content]))
-    text = resp.strip()
-    if text.startswith("```"):
-        text = text.split("```")[1]
-        if text.startswith("json"):
-            text = text[4:]
-    text = text.strip()
+
+# ---------------- Free local statement parsing (no AI, no account) ----------------
+# Keyword rules: (keywords, category, subcategory). First match wins.
+CATEGORY_RULES = [
+    (["payroll", "salary", "paycheck", "direct dep", "direct deposit", "payout"], "Income", "Salary"),
+    (["interest paid", "dividend", "refund", "reimburse", "cashback", "e-transfer received"], "Income", "Other Income"),
+    (["student loan", "loan pmt", "loan payment", "osap", "sallie", "nelnet"], "Debt", "Loan Payment"),
+    (["credit card payment", "card payment", "payment - thank you", "payment thank you", "autopay"], "Debt", "Credit Card Payment"),
+    (["transfer to savings", "to savings", "savings deposit"], "Savings", "Transfer to Savings"),
+    (["wealthsimple", "questrade", "robinhood", "vanguard", "fidelity", "to investment", "brokerage"], "Investment", "Transfer to Investment"),
+    (["starbucks", "tim horton", "coffee", "cafe", "café", "espresso", "williams", "dunkin", "second cup"], "Spending", "Coffee"),
+    (["petro", "shell", "esso", "chevron", "exxon", "gas ", "fuel", "bp ", "mobil", "husky"], "Spending", "Gas"),
+    (["loblaws", "whole foods", "walmart", "costco", "safeway", "supermarket", "trader joe", "aldi", "grocery", "groceries", "no frills", "metro grocery", "sobeys", "kroger"], "Spending", "Groceries"),
+    (["uber eats", "doordash", "grubhub", "skip the dishes", "restaurant", "mcdonald", "pizza", "olive garden", "chipotle", "diner", "bar ", "pub ", "kitchen", "sushi", "burger", "dinner"], "Spending", "Dining"),
+    (["netflix", "spotify", "hulu", "disney", "prime video", "apple.com/bill", "youtube premium", "subscription", "patreon"], "Spending", "Subscriptions"),
+    (["amazon", "target", "best buy", "walmart.com", "ebay", "etsy", "shop", "store", "ikea", "the bay"], "Spending", "Shopping"),
+    (["cinema", "movie", "theatre", "theater", "steam", "playstation", "xbox", "concert", "spotify", "ticketmaster"], "Spending", "Entertainment"),
+    (["rent", "landlord", "property mgmt", "apartment"], "Expenses", "Rent"),
+    (["hydro", "electric", "water bill", "utility", "enbridge", "gas bill", "energy"], "Expenses", "Utilities"),
+    (["rogers", "bell ", "telus", "at&t", "verizon", "t-mobile", "fido", "koodo", "phone bill"], "Expenses", "Phone"),
+    (["insurance", "geico", "allstate", "intact", "sunlife", "manulife"], "Expenses", "Insurance"),
+    (["uber", "lyft", "transit", "parking", "ttc", "metro card", "go transit", "presto", "via rail"], "Expenses", "Transport"),
+]
+
+INCOME_KEYWORDS = ["payroll", "salary", "paycheck", "direct dep", "direct deposit", "deposit",
+                   "interest paid", "dividend", "refund", "reimburse", "cashback", "e-transfer received", "payout"]
+
+
+def categorize(text: str):
+    t = (text or "").lower()
+    for kws, cat, sub in CATEGORY_RULES:
+        for kw in kws:
+            if kw in t:
+                return cat, sub
+    return "Spending", "Other"
+
+
+def clean_merchant(desc: str):
+    if not desc:
+        return ""
+    m = re.sub(r'[0-9#*]+', ' ', desc)
+    m = re.sub(r'\b(POS|PURCHASE|DEBIT|VISA|MASTERCARD|PAYMENT|WWW|COM|INC|LTD)\b', '', m, flags=re.I)
+    m = re.sub(r'\s{2,}', ' ', m).strip(" -.,*")
+    return (m.title()[:40] if m else desc.strip()[:40])
+
+
+def parse_amount(val):
+    if val is None:
+        return None
+    s = str(val).replace('$', '').replace(',', '').strip()
+    if s == '' or s.lower() == 'nan':
+        return None
+    neg = False
+    if s.startswith('(') and s.endswith(')'):
+        neg, s = True, s[1:-1]
+    if s.endswith('-'):
+        neg, s = True, s[:-1]
+    if s.startswith('-'):
+        neg, s = True, s[1:]
     try:
-        data = json.loads(text)
-    except Exception as e:
-        logger.error(f"JSON parse failed: {e} -- {text[:300]}")
-        raise HTTPException(status_code=422, detail="Could not parse statement. Please try a CSV or clearer PDF.")
-    return data.get("transactions", [])
+        f = float(s)
+    except ValueError:
+        return None
+    return -f if neg else f
+
+
+def norm_date(s):
+    try:
+        dt = pd.to_datetime(s, errors='coerce', dayfirst=False)
+        return dt.strftime('%Y-%m-%d') if pd.notna(dt) else str(s)
+    except Exception:
+        return str(s)
+
+
+def build_txn(date, desc, raw, account, source, expense_when_negative):
+    is_income_text = any(k in (desc or "").lower() for k in INCOME_KEYWORDS)
+    if expense_when_negative:
+        ttype = "expense" if raw < 0 else "income"
+    else:
+        ttype = "expense" if raw > 0 else "income"
+    if is_income_text:
+        ttype = "income"
+    if ttype == "income":
+        cat, sub = ("Income", "Salary") if any(k in (desc or "").lower() for k in ["payroll", "salary", "paycheck"]) else ("Income", "Other Income")
+    else:
+        cat, sub = categorize(desc)
+    return Transaction(
+        date=norm_date(date), description=str(desc)[:120], merchant=clean_merchant(desc),
+        amount=round(abs(raw), 2), type=ttype, category=cat, subcategory=sub,
+        account=account, source=source,
+    ).model_dump()
+
+
+def parse_csv(content: bytes, account: str, source: str):
+    df = pd.read_csv(StringIO(content.decode('utf-8', errors='ignore')))
+    df.columns = [str(c) for c in df.columns]
+    low = {c.lower().strip(): c for c in df.columns}
+
+    def find(keys):
+        for k in low:
+            if any(x in k for x in keys):
+                return low[k]
+        return None
+
+    date_col = find(['date', 'posted', 'transaction date'])
+    desc_col = find(['description', 'narration', 'detail', 'payee', 'name', 'memo', 'merchant', 'transaction'])
+    amt_col = find(['amount', 'amt', 'value'])
+    debit_col = find(['debit', 'withdraw', 'paid out'])
+    credit_col = find(['credit', 'deposit', 'paid in'])
+
+    rows = []
+    for _, row in df.iterrows():
+        desc = str(row[desc_col]) if desc_col else ''
+        raw = None
+        if amt_col is not None and pd.notna(row.get(amt_col)):
+            raw = parse_amount(row[amt_col])
+        if raw is None and (debit_col or credit_col):
+            d = parse_amount(row[debit_col]) if debit_col and pd.notna(row.get(debit_col)) else 0
+            c = parse_amount(row[credit_col]) if credit_col and pd.notna(row.get(credit_col)) else 0
+            raw = (c or 0) - abs(d or 0)
+        if raw is None or raw == 0:
+            continue
+        date = row[date_col] if date_col else ''
+        rows.append((date, desc, raw))
+
+    expense_when_negative = _detect_expense_sign(rows)
+    return [build_txn(d, ds, r, account, source, expense_when_negative) for d, ds, r in rows]
+
+
+def _detect_expense_sign(rows):
+    # The bulk of any statement is purchases/expenses; the majority sign is the expense sign.
+    pos = sum(1 for _, _, r in rows if r > 0)
+    neg = sum(1 for _, _, r in rows if r < 0)
+    return neg >= pos
+
+
+def parse_pdf(path: str, account: str, source: str):
+    with pdfplumber.open(path) as pdf:
+        text = '\n'.join((p.extract_text() or '') for p in pdf.pages)
+    amt_re = re.compile(r'-?\$?\(?\d[\d,]*\.\d{2}\)?-?')
+    date_re = re.compile(r'(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|[A-Z][a-z]{2}\.?\s+\d{1,2})')
+    rows = []
+    for line in text.split('\n'):
+        dm = date_re.search(line)
+        amts = amt_re.findall(line)
+        if not dm or not amts:
+            continue
+        raw = parse_amount(amts[-1])
+        if raw is None or raw == 0:
+            continue
+        desc = line[dm.end():]
+        desc = amt_re.sub('', desc).strip(" -.,*")
+        if not desc:
+            desc = line.strip()
+        rows.append((dm.group(0), desc, raw))
+    expense_when_negative = _detect_expense_sign(rows)
+    return [build_txn(d, ds, r, account, source, expense_when_negative) for d, ds, r in rows]
 
 
 # ---------------- Routes ----------------
@@ -170,45 +318,34 @@ async def root():
 
 @api_router.post("/upload-statement")
 async def upload_statement(file: UploadFile = File(...), account: str = "checking"):
-    if not EMERGENT_LLM_KEY:
-        raise HTTPException(status_code=500, detail="LLM key not configured")
     suffix = Path(file.filename).suffix.lower()
-    mime_map = {".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain"}
-    mime_type = mime_map.get(suffix)
-    if not mime_type:
+    content = await file.read()
+
+    if suffix in (".csv", ".txt"):
+        try:
+            txns = parse_csv(content, account, file.filename)
+        except Exception as e:
+            logger.error(f"CSV parse error: {e}")
+            raise HTTPException(status_code=422, detail="Could not read this CSV. Ensure it has Date, Description and Amount columns.")
+    elif suffix == ".pdf":
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(content)
+            tmp_path = tmp.name
+        try:
+            txns = parse_pdf(tmp_path, account, file.filename)
+        except Exception as e:
+            logger.error(f"PDF parse error: {e}")
+            raise HTTPException(status_code=422, detail="Could not extract transactions from this PDF. A CSV export usually works best.")
+        finally:
+            os.unlink(tmp_path)
+    else:
         raise HTTPException(status_code=400, detail="Upload a PDF or CSV file.")
 
-    content = await file.read()
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
-
-    try:
-        raw = await parse_statement(tmp_path, mime_type, account)
-    finally:
-        os.unlink(tmp_path)
-
-    txns = []
-    for r in raw:
-        try:
-            t = Transaction(
-                date=str(r.get("date", "")),
-                description=str(r.get("description", "")),
-                merchant=str(r.get("merchant", "")),
-                amount=abs(float(r.get("amount", 0) or 0)),
-                type=r.get("type", "expense"),
-                category=r.get("category", "Spending"),
-                subcategory=r.get("subcategory", "Other"),
-                account=account,
-                source=file.filename,
-            ).model_dump()
-            txns.append(t)
-        except Exception:
-            continue
+    if not txns:
+        raise HTTPException(status_code=422, detail="No transactions found. For PDFs, a CSV export is more reliable.")
 
     txns = await apply_merchant_rules(txns)
-    if txns:
-        await db.transactions.insert_many([dict(t) for t in txns])
+    await db.transactions.insert_many([dict(t) for t in txns])
     return {"count": len(txns), "transactions": txns}
 
 
@@ -223,7 +360,7 @@ async def get_transactions(category: Optional[str] = None, subcategory: Optional
     if type:
         q["type"] = type
     txns = await db.transactions.find(q, {"_id": 0}).sort("date", -1).to_list(5000)
-    return txns
+    return filter_by_period(txns, period)
 
 
 @api_router.post("/transactions")
@@ -270,6 +407,7 @@ async def delete_transaction(txn_id: str):
 @api_router.get("/summary")
 async def summary(period: Optional[str] = None):
     txns = await db.transactions.find({}, {"_id": 0}).to_list(5000)
+    txns = filter_by_period(txns, period)
     income = sum(t["amount"] for t in txns if t["type"] == "income")
     by_cat = {}
     by_sub = {}
@@ -423,11 +561,12 @@ async def projections():
 
 
 @api_router.get("/dashboard")
-async def dashboard():
+async def dashboard(period: Optional[str] = None):
     settings = await get_settings_doc()
     investments = await db.investments.find({}, {"_id": 0}).to_list(1000)
     debts = await db.debts.find({}, {"_id": 0}).to_list(1000)
     txns = await db.transactions.find({}, {"_id": 0}).to_list(5000)
+    txns = filter_by_period(txns, period)
     income = sum(t["amount"] for t in txns if t["type"] == "income")
     spending = sum(t["amount"] for t in txns if t["type"] == "expense")
     total_invest = sum(i.get("value", 0) for i in investments)

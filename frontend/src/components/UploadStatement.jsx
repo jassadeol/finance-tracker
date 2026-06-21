@@ -32,7 +32,7 @@ export default function UploadStatement({ onUploaded }) {
   return (
     <div className="bg-white border border-stone-200 rounded-xl p-6 shadow-sm h-full" data-testid="upload-card">
       <h3 className="font-head text-lg font-medium text-stone-900 mb-1">Monthly Data Load</h3>
-      <p className="text-xs text-stone-400 mb-4">Upload a PDF or CSV statement — AI extracts & categorizes.</p>
+      <p className="text-xs text-stone-400 mb-4">Upload a PDF or CSV statement — auto-extracted & categorized locally (free, no account).</p>
 
       <div className="flex gap-2 mb-4">
         {["checking", "credit", "savings"].map((a) => (

@@ -10,15 +10,25 @@ import DebtTracker from "@/components/DebtTracker";
 import Investments from "@/components/Investments";
 import Projections from "@/components/Projections";
 import Retirement from "@/components/Retirement";
+import AddTransaction from "@/components/AddTransaction";
+
+const PERIODS = [
+  { v: "daily", label: "Day" },
+  { v: "weekly", label: "Week" },
+  { v: "monthly", label: "Month" },
+  { v: "annual", label: "Year" },
+  { v: "all", label: "All" },
+];
 
 export default function Dashboard() {
   const [dash, setDash] = useState(null);
+  const [period, setPeriod] = useState("monthly");
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = () => setRefreshKey((k) => k + 1);
 
   useEffect(() => {
-    api.get("/dashboard").then((r) => setDash(r.data)).catch(() => {});
-  }, [refreshKey]);
+    api.get(`/dashboard?period=${period}`).then((r) => setDash(r.data)).catch(() => {});
+  }, [refreshKey, period]);
 
   return (
     <div className="relative z-10 min-h-screen">
@@ -43,9 +53,24 @@ export default function Dashboard() {
       </nav>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
-        <div className="mb-7">
-          <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-stone-900">Your money, mapped.</h1>
-          <p className="text-stone-500 mt-1.5 text-sm md:text-base">Track income, budget allocation, spending and long-term growth — all in one calm place.</p>
+        <div className="mb-7 flex items-end justify-between flex-wrap gap-4">
+          <div>
+            <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-stone-900">Your money, mapped.</h1>
+            <p className="text-stone-500 mt-1.5 text-sm md:text-base">Track income, budget allocation, spending and long-term growth — all in one calm place.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center bg-white border border-stone-200 rounded-xl p-1" data-testid="period-toggle">
+              {PERIODS.map((p) => (
+                <button key={p.v} data-testid={`period-${p.v}`} onClick={() => setPeriod(p.v)}
+                  className={`text-xs font-medium px-3 py-1.5 rounded-lg transition-all ${
+                    period === p.v ? "bg-stone-900 text-white" : "text-stone-500 hover:text-stone-800"
+                  }`}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <AddTransaction onAdded={refresh} />
+          </div>
         </div>
 
         <SummaryCards dash={dash} />
@@ -65,11 +90,11 @@ export default function Dashboard() {
               <div className="lg:col-span-2"><BudgetSlider onChange={refresh} /></div>
               <div><UploadStatement onUploaded={refresh} /></div>
             </div>
-            <SpendingBreakdown key={`o-${refreshKey}`} onChange={refresh} compact />
+            <SpendingBreakdown key={`o-${refreshKey}-${period}`} period={period} onChange={refresh} compact />
           </TabsContent>
 
           <TabsContent value="spending" className="mt-6">
-            <SpendingBreakdown key={`s-${refreshKey}`} onChange={refresh} />
+            <SpendingBreakdown key={`s-${refreshKey}-${period}`} period={period} onChange={refresh} />
           </TabsContent>
           <TabsContent value="debt" className="mt-6"><DebtTracker onChange={refresh} /></TabsContent>
           <TabsContent value="investments" className="mt-6"><Investments onChange={refresh} /></TabsContent>

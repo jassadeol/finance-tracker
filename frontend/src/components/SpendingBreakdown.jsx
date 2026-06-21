@@ -6,12 +6,12 @@ import TransactionDrawer from "@/components/TransactionDrawer";
 
 const SUB_COLORS = ["#84A98C", "#3D5A80", "#E07A5F", "#F4A261", "#6B9080", "#9C6644", "#52796F", "#BC6C25", "#A8A29E"];
 
-export default function SpendingBreakdown({ onChange, compact }) {
+export default function SpendingBreakdown({ onChange, compact, period }) {
   const [summary, setSummary] = useState(null);
   const [drill, setDrill] = useState(null);
 
-  const load = () => api.get("/summary").then((r) => setSummary(r.data)).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const load = () => api.get(`/summary?period=${period || "all"}`).then((r) => setSummary(r.data)).catch(() => {});
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [period]);
 
   const cats = summary?.by_category || [];
   const subs = summary?.by_subcategory || [];

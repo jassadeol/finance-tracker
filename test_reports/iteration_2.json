@@ -1,0 +1,32 @@
+{
+  "summary": "Full backend + frontend regression for free local parser, period filters, and manual Add Transaction. Backend: 16/16 pytest tests pass — upload-statement parses sample CSV WITHOUT any LLM and returns exactly 7 txns with correct category/subcategory/type mapping (Williams Cafe→Spending/Coffee, Petro Canada→Spending/Gas, Loblaws→Spending/Groceries, Spotify→Spending/Subscriptions, Tim Hortons→Spending/Coffee, Uber Eats→Spending/Dining, Payroll Deposit→Income/Salary; only payroll is income). Period filters validated on /summary, /dashboard, /transactions (point-in-time fields net_worth/total_debt remain unchanged across periods). Manual POST /transactions creates txn and is reflected in /summary?period=monthly. Recategorize + merchant-rule retroactive application still works. Debts/Investments/Settings/Projections/Budget CRUD all pass. Frontend: all 6 tabs render, period toggle (daily/weekly/monthly/annual/all) clickable and changes cards/breakdown, Add Transaction dialog opens, Select dropdowns inside dialog work, manual txn saved + dashboard refreshed, CSV upload via dropzone shows '7 transactions imported'. No critical issues.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Add Transaction dialog", "issues": ["React a11y warning: DialogContent missing Description/aria-describedby (Radix). Cosmetic only."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py recategorize endpoint still loads ALL transactions and per-row updates — should use db.transactions.update_many({description: {$regex}}, ...) for scale (carried over from iteration_1).",
+    "filter_by_period uses pd.to_datetime per txn inside a Python loop — for large datasets this is O(n) with pandas overhead; an indexed Mongo date filter would be faster.",
+    "period_start('weekly') uses now - 7d (rolling) while 'monthly'/'annual' use calendar-start-of-period. Inconsistency: a 'weekly' view could be made calendar-week-start for consistency, or doc the rolling-vs-calendar choice in UI tooltip.",
+    "upload_statement applies merchant rules at ingest, so if a user previously moved a rule, re-uploading will silently re-categorize matching txns. Consider returning a 'rules_applied' count in the response so the UI can surface it.",
+    "AddTransaction.jsx: when type='income' the category Select is hidden and hard-codes Income/Salary regardless of original subcategory selection — fine, but the Account select shows checking/credit/savings only (no investment/other). Minor UX limitation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "100% of critical flows"},
+  "test_credentials": "No auth. No LLM key needed (free local parser). Sample CSV: /tmp/sample_statement.csv (7 rows, June 2026).",
+  "seed_data_creation": "Pre-cleanup of merchant_rules and source=sample_statement.csv before & after the suite to keep tests deterministic. TEST_ prefixed entities (debt/investment/manual txn) created and deleted within tests.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend tests at /app/backend/tests/backend_test.py cover: free local parser (no LLM, 7-txn assertion + per-merchant category/subcategory/type assertions), period filters on /summary /dashboard /transactions, manual POST /transactions roundtrip, recategorize retroactive merchant rule, full CRUDs. data-testids used in frontend: app-logo, nav-networth, period-{daily,weekly,monthly,annual,all}, period-toggle, add-txn-btn, add-txn-dialog, txn-date, txn-amount, txn-desc, txn-merchant, txn-type, txn-account, txn-category, submit-txn-btn, tab-{overview,spending,debt,investments,projections,retirement}. CSV upload uses a hidden file input on the UploadStatement card (no testid on input itself; query by input[type=file]). Note: Select inside Dialog needs a short wait_for_timeout(300-400ms) after opening dropdown before clicking option. Also: upload_statement applies stored merchant_rules at ingest time, so leftover rules from prior tests can change categorization — clear db.merchant_rules between full-suite runs if needed."
+}
