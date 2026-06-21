@@ -1,0 +1,153 @@
+{
+  "theme_and_archetype": {
+    "theme": "Light",
+    "archetype": "1 (Organic & Earthy)",
+    "reasoning": "A personal budget and long-term finance app needs to feel grounded, trustworthy, and calm. We avoid dark-mode 'crypto-bro' tech visuals and overly sterile banking whites. Using warm stone, sage, and terracotta reduces anxiety around money management (debt, budgets) and creates a sense of personal growth rather than clinical data entry."
+  },
+  "typography": {
+    "strategy": "The 'Soft Utility' pairing. Approachable but highly legible for dense data.",
+    "fonts": {
+      "headings": "Work Sans",
+      "body": "IBM Plex Sans",
+      "mono": "IBM Plex Mono"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl font-medium tracking-tight text-stone-900",
+      "h2": "text-2xl sm:text-3xl font-medium tracking-tight text-stone-800",
+      "h3": "text-xl font-medium text-stone-800",
+      "h4": "text-lg font-medium text-stone-700",
+      "body": "text-sm md:text-base font-normal text-stone-600 leading-relaxed",
+      "labels": "text-xs font-medium uppercase tracking-[0.1em] text-stone-500",
+      "data_values": "font-mono text-sm md:text-base text-stone-800",
+      "big_numbers": "font-mono text-3xl sm:text-4xl font-medium tracking-tight text-stone-900"
+    },
+    "rules": [
+      "Use IBM Plex Mono for all financial values, account balances, and table data to ensure tabular alignment.",
+      "Never center-align paragraph text or dense tabular data.",
+      "Headings should use tracking-tight to feel premium."
+    ]
+  },
+  "color_system": {
+    "backgrounds": {
+      "page": "#F7F6F3",
+      "card": "#FFFFFF",
+      "card_hover": "#FDFBF7",
+      "header_glass": "rgba(255, 255, 255, 0.85)"
+    },
+    "text": {
+      "primary": "#1C1917",
+      "secondary": "#57534E",
+      "muted": "#A8A29E"
+    },
+    "borders": {
+      "default": "#E7E5E4",
+      "focus": "#84A98C"
+    },
+    "budget_categories": {
+      "savings": {
+        "color": "#84A98C",
+        "name": "Sage Green",
+        "description": "Used for Savings (30-40%) and long-term growth lines."
+      },
+      "investment": {
+        "color": "#3D5A80",
+        "name": "Deep Slate",
+        "description": "Used for Investments (10%) and portfolio representations."
+      },
+      "expenses": {
+        "color": "#E07A5F",
+        "name": "Terracotta",
+        "description": "Used for Fixed Expenses (20%) and debt tracking."
+      },
+      "spending": {
+        "color": "#F4A261",
+        "name": "Warm Ochre",
+        "description": "Used for Discretionary Spending (The rest)."
+      }
+    },
+    "functional": {
+      "success": "#84A98C",
+      "warning": "#F4A261",
+      "danger": "#E07A5F",
+      "info": "#3D5A80"
+    },
+    "rules": [
+      "No generic full-screen gradients.",
+      "Never use pure black (#000000) or pure white (#FFFFFF) for page backgrounds. Use Tinted Grey/Stone.",
+      "Hover state text must be explicitly declared and maintain minimum 4.5:1 contrast."
+    ]
+  },
+  "layout_and_spacing": {
+    "strategy": "The 'Control Room' Grid (Mode B). Dense, Data Correlation, Scanability.",
+    "page_wrapper": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8",
+    "grid_system": {
+      "base": "grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6",
+      "spans": {
+        "summary_metric": "col-span-1",
+        "primary_chart": "col-span-1 md:col-span-2 lg:col-span-3",
+        "feed_list": "col-span-1 row-span-2"
+      }
+    },
+    "cards": {
+      "padding": "p-6",
+      "radius": "rounded-xl",
+      "border": "border border-stone-200",
+      "shadow": "shadow-sm",
+      "surface_strategy": "Flat Solid backgrounds with delicate 1px borders. Do not use heavy shadows or Neumorphism for data cards to prevent distraction."
+    }
+  },
+  "components": {
+    "north_star_metric": {
+      "description": "Top-level KPI showing Net Worth or Monthly Cash Flow.",
+      "style": "Large monospaced numbers, subtle trend indicator (up/down arrow with organic success/danger colors). Minimalist."
+    },
+    "budget_slider": {
+      "description": "A horizontal stacked progress bar acting as a multi-handle slider for the 4 budget categories.",
+      "style": "Thick track (h-4 or h-6), rounded full. Each segment uses the specific budget_categories colors. Handles should have a white fill with a border matching their segment color.",
+      "interaction": "Draggable dividers. Values must sum to 100%."
+    },
+    "data_tables": {
+      "description": "For transactions and subcategory drill-downs.",
+      "style": "Shadcn Table. Flat design, no alternating row colors. 1px bottom border on rows. Sticky header if scrollable. Left-align text, right-align amounts.",
+      "features": "Row click opens a slide-out or expanded row for Recategorization (learning feature toggle)."
+    },
+    "charts": {
+      "library": "Recharts",
+      "trend_lines": "Area charts for 1, 5, 10, 20, 30-year projections. Use overlapping areas with opacity 0.2 and solid strokes matching the budget_categories (Savings, Investments, Debt, Expenses).",
+      "style_rules": "No grid lines except horizontal baseline. Remove axis lines. Use custom tooltips with rounded corners and stone-900 text."
+    },
+    "statement_upload": {
+      "description": "Monthly data load zone.",
+      "style": "Dashed border area, bg-stone-50 hover:bg-stone-100 transition-colors. Center aligned upload icon (lucide-react: UploadCloud). Small instruction text."
+    },
+    "navigation": {
+      "style": "Sticky top nav. Glassmorphism: backdrop-blur-xl bg-white/85. 1px bottom border-stone-200. Clean horizontal links.",
+      "layout": "Logo left, Links center, User/Settings right."
+    }
+  },
+  "motion_and_interactions": {
+    "hover_states": "Subtle translation (-translate-y-[2px]) and shadow increase (shadow-md) on actionable cards.",
+    "transitions": "transition-all duration-200 ease-out",
+    "drill_down": "Use Shadcn Dialog or Sheet for diving into subcategories (coffee, gas, groceries) so the user doesn't lose context of the main dashboard.",
+    "accessibility": "Respect prefers-reduced-motion. Ensure focus rings (ring-2 ring-stone-400 ring-offset-2) on all interactive elements."
+  },
+  "media": {
+    "icons": {
+      "library": "lucide-react",
+      "style": "Stroke width 1.5, color stone-600. Keep them minimal."
+    },
+    "images": {
+      "background_texture": "https://images.unsplash.com/photo-1671716784499-a3d26826d844?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzZ8MHwxfHNlYXJjaHwxfHxwYWxlJTIwd2FybSUyMGFic3RyYWN0JTIwYmFja2dyb3VuZCUyMHRleHR1cmV8ZW58MHx8fHwxNzgyMDU4MTUwfDA&ixlib=rb-4.1.0&q=85",
+      "background_usage": "Use as a very low opacity (5-10%) fixed background behind the page wrapper to add an organic, tactile feel without distracting from the data."
+    }
+  },
+  "instructions_to_main_agent": [
+    "CRITICAL: Do not use default Tailwind blue/indigo. Use the exact hex codes provided in the color_system.",
+    "CRITICAL: Use pure HTML/Tailwind for the main dashboard grid structure. Only use Shadcn for specific interactive elements (Dialogs, Selects, Tables).",
+    "Ensure all interactive elements (buttons, sliders, table rows, file inputs) have data-testid attributes (e.g., data-testid='budget-slider', data-testid='upload-statement').",
+    "For the budget slider, implement a custom UI component using standard divs and drag events, or a well-styled range input combo. The colors MUST map exactly to Savings, Investments, Expenses, and Spending.",
+    "When building the trend line charts in Recharts, bind the lines to 1, 5, 10, 20, and 30-year projections. Ensure tooltips are readable with proper APCA contrast.",
+    "The statement upload area must be visually distinct but calm (not a massive red/blue dropzone).",
+    "For the retirement tracker, display a progress bar indicating progress towards the $1M goal, using the 'success' color."
+  ]
+}
