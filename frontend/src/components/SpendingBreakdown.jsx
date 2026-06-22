@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 const SUB_COLORS = ["#84A98C", "#3D5A80", "#E07A5F", "#F4A261", "#6B9080", "#9C6644", "#52796F", "#BC6C25", "#A8A29E"];
 
-export default function SpendingBreakdown({ onChange, compact, period }) {
+export default function SpendingBreakdown({ onChange, compact, period, refreshKey }) {
   const [summary, setSummary] = useState(null);
   const [drill, setDrill] = useState(null);
   const [selected, setSelected] = useState(null); // null = all
@@ -15,7 +15,7 @@ export default function SpendingBreakdown({ onChange, compact, period }) {
 
   const load = () => api.get(`/summary?period=${period || "all"}`).then((r) => setSummary(r.data)).catch(() => {});
   const loadViews = () => api.get("/views").then((r) => setViews(r.data)).catch(() => {});
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [period]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [period, refreshKey]);
   useEffect(() => { loadViews(); }, []);
 
   const cats = summary?.by_category || [];

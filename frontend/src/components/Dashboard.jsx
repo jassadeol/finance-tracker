@@ -103,11 +103,11 @@ export default function Dashboard() {
               <div className="lg:col-span-2"><BudgetSlider period={period} onChange={refresh} /></div>
               <div><UploadStatement onUploaded={refresh} /></div>
             </div>
-            <SpendingBreakdown key={`o-${refreshKey}-${period}`} period={period} onChange={refresh} compact />
+            <SpendingBreakdown key="overview-breakdown" refreshKey={refreshKey} period={period} onChange={refresh} compact />
           </TabsContent>
 
           <TabsContent value="spending" className="mt-6">
-            <SpendingBreakdown key={`s-${refreshKey}-${period}`} period={period} onChange={refresh} />
+            <SpendingBreakdown key="spending-breakdown" refreshKey={refreshKey} period={period} onChange={refresh} />
           </TabsContent>
           <TabsContent value="backlog" className="mt-6"><Backlog key={`b-${refreshKey}`} onChange={refresh} /></TabsContent>
           <TabsContent value="debt" className="mt-6"><DebtTracker onChange={refresh} /></TabsContent>
